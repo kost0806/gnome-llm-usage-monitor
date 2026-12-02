@@ -19,6 +19,8 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
 cp -r "$ROOT/$UUID/." "$STAGE/"
+# getSettings() needs schemas/gschemas.compiled; build it fresh, never ship a stale one.
+glib-compile-schemas --strict "$STAGE/schemas"
 jq --arg v "$VERSION" '. + {"version-name": $v}' "$ROOT/$UUID/metadata.json" > "$STAGE/metadata.json"
 
 mkdir -p "$ROOT/dist"

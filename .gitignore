@@ -1,2 +1,4 @@
 dist/
 node_modules/
+# Built by install.sh / scripts/pack.sh
+ai-usage@local/schemas/gschemas.compiled

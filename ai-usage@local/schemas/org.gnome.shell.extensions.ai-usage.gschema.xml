@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.ai-usage" path="/org/gnome/shell/extensions/ai-usage/">
+    <key name="enabled-providers" type="as">
+      <default>['claude', 'codex']</default>
+      <summary>Providers to show</summary>
+      <description>Providers shown in the top bar and menu, fetched and included in the average. Known values: claude, codex. An empty or unknown-only list shows all.</description>
+    </key>
+  </schema>
+</schemalist>

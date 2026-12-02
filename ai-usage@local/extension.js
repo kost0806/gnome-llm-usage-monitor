@@ -1,5 +1,9 @@
 // AI Usage: Claude Enterprise spend and Codex credits in the top bar.
 // Lifecycle, 5-minute refresh timer and per-provider state.
+//
+// Only enabled providers (GSettings `enabled-providers`) have a client and a
+// state: a disabled provider is never fetched, and Codex's app-server child
+// process only runs while Codex is enabled.
 
 import GLib from 'gi://GLib';
 
@@ -10,29 +14,48 @@ import {ClaudeClient} from './lib/claude.js';
 import {CodexClient} from './lib/codex.js';
 import {ErrorKind, toProviderError} from './lib/errors.js';
 import {UsageIndicator} from './lib/indicator.js';
+import {normalizeEnabled, setProviderEnabled} from './lib/providers.js';
 
 const REFRESH_INTERVAL_SECONDS = 300;
 const MSG_UNEXPECTED = '알 수 없는 오류';
+const ENABLED_KEY = 'enabled-providers';
 
 const INITIAL_STATE = Object.freeze({data: null, error: null, loading: true});
 
+const CLIENT_FACTORIES = Object.freeze({
+    claude: () => new ClaudeClient(),
+    codex: () => {
+        const client = new CodexClient();
+        client.start();
+        return client;
+    },
+});
+
 export default class AiUsageExtension extends Extension {
     enable() {
-        this._clients = {claude: new ClaudeClient(), codex: new CodexClient()};
-        this._clients.codex.start();
-        this._states = {claude: INITIAL_STATE, codex: INITIAL_STATE};
+        this._settings = this.getSettings();
+        this._enabled = [];
+        this._clients = {};
+        this._states = {};
         this._generation = 0;
         this._timerId = 0;
         this._lastRefreshAt = null;
         this._nextRefreshAt = null;
 
-        this._indicator = new UsageIndicator(this.dir.get_child('icons'), () => this._refresh());
+        this._indicator = new UsageIndicator(
+            this.dir.get_child('icons'),
+            () => this._refresh(),
+            (key, isOn) => this._setProviderEnabled(key, isOn));
         Main.panel.addToStatusArea('ai-usage', this._indicator, 0, 'right');
 
-        this._refresh();
+        this._settingsId = this._settings.connect(`changed::${ENABLED_KEY}`, () => this._applyEnabled());
+        this._applyEnabled();
     }
 
     disable() {
+        this._settings.disconnect(this._settingsId);
+        this._settings = null;
+
         if (this._timerId)
             GLib.Source.remove(this._timerId);
         this._timerId = 0;
@@ -46,7 +69,36 @@ export default class AiUsageExtension extends Extension {
         this._states = null;
     }
 
-    // Fetch both providers now and restart the 5-minute timer.
+    // Menu switch → settings; _applyEnabled runs from the change signal.
+    _setProviderEnabled(key, isOn) {
+        const next = setProviderEnabled(this._enabled, key, isOn);
+        if (next.join() === this._enabled.join()) {
+            this._render(); // refused (last provider): put the switch back
+            return;
+        }
+        this._settings.set_strv(ENABLED_KEY, next);
+    }
+
+    // Start clients for newly enabled providers, destroy the rest.
+    _applyEnabled() {
+        const enabled = normalizeEnabled(this._settings.get_strv(ENABLED_KEY));
+        const added = enabled.filter(key => !this._clients[key]);
+        const removed = Object.keys(this._clients).filter(key => !enabled.includes(key));
+
+        removed.forEach(key => this._clients[key].destroy());
+        const kept = Object.fromEntries(
+            Object.entries(this._clients).filter(([key]) => enabled.includes(key)));
+        this._clients = {...kept, ...Object.fromEntries(added.map(key => [key, CLIENT_FACTORIES[key]()]))};
+        this._states = Object.fromEntries(enabled.map(key => [key, this._states[key] ?? INITIAL_STATE]));
+        this._enabled = enabled;
+
+        if (added.length > 0)
+            this._refresh();
+        else
+            this._render();
+    }
+
+    // Fetch every enabled provider now and restart the 5-minute timer.
     _refresh() {
         this._scheduleNext();
         const generation = ++this._generation;
@@ -71,18 +123,23 @@ export default class AiUsageExtension extends Extension {
         this._render();
     }
 
+    // A result only counts if no newer refresh started and the provider is still enabled.
+    _isCurrent(key, generation) {
+        return generation === this._generation && this._enabled.includes(key);
+    }
+
     // Providers are independent: one failing never touches the other's state.
     async _fetchProvider(key, generation) {
         this._setState(key, {...this._states[key], loading: true});
         try {
             const data = await this._clients[key].fetch();
-            if (generation === this._generation)
+            if (this._isCurrent(key, generation))
                 this._setState(key, {data, error: null, loading: false});
         } catch (error) {
             const providerError = toProviderError(error, MSG_UNEXPECTED);
             if (providerError !== error)
                 console.error(`ai-usage: ${key} fetch failed: ${error}`);
-            if (generation !== this._generation || providerError.kind === ErrorKind.CANCELLED)
+            if (!this._isCurrent(key, generation) || providerError.kind === ErrorKind.CANCELLED)
                 return;
             // Keep the last good value; the panel dims it while an error is set.
             this._setState(key, {...this._states[key], error: providerError.message, loading: false});
@@ -95,6 +152,6 @@ export default class AiUsageExtension extends Extension {
     }
 
     _render() {
-        this._indicator?.update(this._states, this._lastRefreshAt, this._nextRefreshAt);
+        this._indicator?.update(this._states, this._enabled, this._lastRefreshAt, this._nextRefreshAt);
     }
 }

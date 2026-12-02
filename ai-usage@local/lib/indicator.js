@@ -286,8 +286,9 @@ class ProviderBlock {
     }
 }
 
-// "두 AI 평균": mean of both percents against the shared expected value.
-// Hidden unless every provider has a fresh (non-error) value.
+// "두 AI 평균": mean of the enabled providers' percents against the shared
+// expected value. Hidden with fewer than two enabled providers, or unless
+// every enabled provider has a fresh (non-error) value.
 class AverageBlock {
     constructor() {
         const [item, column] = createMenuBlock();
@@ -303,10 +304,10 @@ class AverageBlock {
         [header, this._bar.actor, this._pace.actor].forEach(child => column.add_child(child));
     }
 
-    // → whether the block is shown.
+    // states: enabled providers only. → whether the block is shown.
     update(states, cycle) {
         const all = Object.values(states);
-        const isFresh = all.every(state => state.data && state.error === null);
+        const isFresh = all.length >= 2 && all.every(state => state.data && state.error === null);
         const percent = isFresh ? averagePercent(all.map(state => percentOf(state.data))) : null;
         this.item.visible = percent !== null;
         if (percent === null)
@@ -319,9 +320,33 @@ class AverageBlock {
     }
 }
 
+// "표시할 AI" submenu: one switch per provider. The last enabled provider's
+// switch is insensitive, so at least one provider always stays on.
+class ProviderSwitches {
+    constructor(onToggle) {
+        this.item = new PopupMenu.PopupSubMenuMenuItem('표시할 AI');
+        this._switches = {};
+        for (const provider of PROVIDERS) {
+            const item = new PopupMenu.PopupSwitchMenuItem(provider.title, true);
+            item.connect('toggled', (_item, isOn) => onToggle(provider.key, isOn));
+            this.item.menu.addMenuItem(item);
+            this._switches[provider.key] = item;
+        }
+    }
+
+    update(enabled) {
+        for (const [key, item] of Object.entries(this._switches)) {
+            const isOn = enabled.includes(key);
+            item.setToggleState(isOn);
+            item.setSensitive(!(isOn && enabled.length === 1));
+        }
+    }
+}
+
 export const UsageIndicator = GObject.registerClass(
 class UsageIndicator extends PanelMenu.Button {
-    _init(iconDir, onRefresh) {
+    // onToggle(key, isOn): a provider switch in the menu was flipped.
+    _init(iconDir, onRefresh, onToggle) {
         super._init(0.5, 'AI Usage', false);
 
         const panelBox = new St.BoxLayout({style_class: 'ai-usage-panel'});
@@ -343,6 +368,9 @@ class UsageIndicator extends PanelMenu.Button {
 
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
+        this._switches = new ProviderSwitches(onToggle);
+        this.menu.addMenuItem(this._switches.item);
+
         this._footer = new PopupMenu.PopupMenuItem('', {reactive: false, can_focus: false});
         this._footer.label.add_style_class_name('ai-usage-dim');
         this.menu.addMenuItem(this._footer);
@@ -352,13 +380,20 @@ class UsageIndicator extends PanelMenu.Button {
         this.menu.addMenuItem(refreshItem);
     }
 
-    // states: {claude: ProviderState, codex: ProviderState}
-    update(states, lastRefreshAt, nextRefreshAt) {
+    // states: {[key]: ProviderState} for the enabled providers only.
+    // enabled: enabled provider keys (lib/providers.js).
+    update(states, enabled, lastRefreshAt, nextRefreshAt) {
         const cycle = monthCycle(new Date());
         for (const {key} of PROVIDERS) {
+            const isShown = enabled.includes(key) && states[key] !== undefined;
+            this._groups[key].actor.visible = isShown;
+            this._blocks[key].item.visible = isShown;
+            if (!isShown)
+                continue;
             this._groups[key].update(states[key]);
             this._blocks[key].update(states[key], cycle);
         }
+        this._switches.update(enabled);
         this._averageSeparator.visible = this._average.update(states, cycle);
         this._footer.label.text = footerText(lastRefreshAt, nextRefreshAt);
     }

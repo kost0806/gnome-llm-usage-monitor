@@ -2,5 +2,6 @@
   "uuid": "ai-usage@local",
   "name": "AI Usage",
   "description": "Claude / Codex enterprise usage in the top bar",
+  "settings-schema": "org.gnome.shell.extensions.ai-usage",
   "shell-version": ["50"]
 }
