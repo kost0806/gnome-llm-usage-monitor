@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
     PROVIDER_KEYS,
     normalizeEnabled,
+    resolveTrendProvider,
     setProviderEnabled,
 } from '../ai-usage@local/lib/providers.js';
 
@@ -40,4 +41,11 @@ test('setProviderEnabled does not mutate its input', () => {
     const enabled = ['claude', 'codex'];
     setProviderEnabled(enabled, 'claude', false);
     assert.deepEqual(enabled, ['claude', 'codex']);
+});
+
+test('resolveTrendProvider follows the chosen provider while it is enabled', () => {
+    assert.equal(resolveTrendProvider('codex', ['claude', 'codex']), 'codex');
+    assert.equal(resolveTrendProvider('codex', ['claude']), 'claude');
+    assert.equal(resolveTrendProvider('gemini', ['codex']), 'codex');
+    assert.equal(resolveTrendProvider('', ['claude', 'codex']), 'claude');
 });

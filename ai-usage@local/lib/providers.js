@@ -1,7 +1,9 @@
-// Which providers are shown, fetched and averaged. Pure functions: no gi://
-// imports, so they can be unit-tested with plain node (see tests/providers.test.js).
+// Which providers are shown and fetched, and which one the limit trend follows.
+// Pure functions: no gi:// imports, so they can be unit-tested with plain node
+// (see tests/providers.test.js).
 //
-// Stored in GSettings key `enabled-providers` (schemas/*.gschema.xml).
+// Stored in GSettings keys `enabled-providers` and `trend-provider`
+// (schemas/*.gschema.xml).
 
 export const PROVIDER_KEYS = Object.freeze(['claude', 'codex']);
 
@@ -22,4 +24,10 @@ export function setProviderEnabled(enabled, key, isOn) {
     const current = canonical(enabled);
     const next = canonical(isOn ? [...current, key] : current.filter(k => k !== key));
     return next.length > 0 ? next : current;
+}
+
+// Provider the "한도 추이" block follows: the chosen one while it is enabled,
+// otherwise the first enabled provider.
+export function resolveTrendProvider(chosen, enabled) {
+    return enabled.includes(chosen) ? chosen : enabled[0];
 }

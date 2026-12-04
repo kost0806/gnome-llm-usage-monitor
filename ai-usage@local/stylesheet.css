@@ -65,6 +65,20 @@
     color: #f5c26b;
 }
 
+.ai-usage-strong {
+    font-weight: bold;
+}
+
+/* Limit trend block. The chart and legend keys are painted in lib/chart.js
+   (colors: TREND_COLORS there). */
+.ai-usage-legend {
+    spacing: 10px;
+}
+
+.ai-usage-legend-item {
+    spacing: 4px;
+}
+
 .ai-usage-dim {
     font-size: 0.9em;
     color: #a8a8ad;

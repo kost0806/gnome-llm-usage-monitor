@@ -1,9 +1,12 @@
 // AI Usage: Claude Enterprise spend and Codex credits in the top bar.
-// Lifecycle, 5-minute refresh timer and per-provider state.
+// Lifecycle, 5-minute refresh timer, per-provider state and the daily
+// usage/limit history behind the menu's limit trend.
 //
 // Only enabled providers (GSettings `enabled-providers`) have a client and a
 // state: a disabled provider is never fetched, and Codex's app-server child
-// process only runs while Codex is enabled.
+// process only runs while Codex is enabled. Every successful fetch is stored
+// as that day's sample (lib/historyStore.js), for every enabled provider, so
+// switching `trend-provider` shows a history that is already there.
 
 import GLib from 'gi://GLib';
 
@@ -13,12 +16,14 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {ClaudeClient} from './lib/claude.js';
 import {CodexClient} from './lib/codex.js';
 import {ErrorKind, toProviderError} from './lib/errors.js';
+import {HistoryStore, defaultHistoryPath} from './lib/historyStore.js';
 import {UsageIndicator} from './lib/indicator.js';
-import {normalizeEnabled, setProviderEnabled} from './lib/providers.js';
+import {normalizeEnabled, resolveTrendProvider, setProviderEnabled} from './lib/providers.js';
 
 const REFRESH_INTERVAL_SECONDS = 300;
 const MSG_UNEXPECTED = '알 수 없는 오류';
 const ENABLED_KEY = 'enabled-providers';
+const TREND_KEY = 'trend-provider';
 
 const INITIAL_STATE = Object.freeze({data: null, error: null, loading: true});
 
@@ -41,19 +46,25 @@ export default class AiUsageExtension extends Extension {
         this._timerId = 0;
         this._lastRefreshAt = null;
         this._nextRefreshAt = null;
+        this._history = new HistoryStore(defaultHistoryPath(), () => this._render());
 
         this._indicator = new UsageIndicator(
             this.dir.get_child('icons'),
             () => this._refresh(),
-            (key, isOn) => this._setProviderEnabled(key, isOn));
+            (key, isOn) => this._setProviderEnabled(key, isOn),
+            key => this._settings.set_string(TREND_KEY, key));
         Main.panel.addToStatusArea('ai-usage', this._indicator, 0, 'right');
 
-        this._settingsId = this._settings.connect(`changed::${ENABLED_KEY}`, () => this._applyEnabled());
+        this._settingsIds = [
+            this._settings.connect(`changed::${ENABLED_KEY}`, () => this._applyEnabled()),
+            this._settings.connect(`changed::${TREND_KEY}`, () => this._render()),
+        ];
         this._applyEnabled();
     }
 
     disable() {
-        this._settings.disconnect(this._settingsId);
+        this._settingsIds.forEach(id => this._settings.disconnect(id));
+        this._settingsIds = null;
         this._settings = null;
 
         if (this._timerId)
@@ -67,6 +78,9 @@ export default class AiUsageExtension extends Extension {
         this._indicator.destroy();
         this._indicator = null;
         this._states = null;
+
+        this._history.destroy();
+        this._history = null;
     }
 
     // Menu switch → settings; _applyEnabled runs from the change signal.
@@ -133,8 +147,12 @@ export default class AiUsageExtension extends Extension {
         this._setState(key, {...this._states[key], loading: true});
         try {
             const data = await this._clients[key].fetch();
-            if (this._isCurrent(key, generation))
-                this._setState(key, {data, error: null, loading: false});
+            if (!this._isCurrent(key, generation))
+                return;
+            this._setState(key, {data, error: null, loading: false});
+            // The chart draws today from live data, so storing it needs no render.
+            this._history.record(key, data)
+                .catch(error => console.error(`ai-usage: ${key} history failed: ${error}`));
         } catch (error) {
             const providerError = toProviderError(error, MSG_UNEXPECTED);
             if (providerError !== error)
@@ -152,6 +170,15 @@ export default class AiUsageExtension extends Extension {
     }
 
     _render() {
-        this._indicator?.update(this._states, this._enabled, this._lastRefreshAt, this._nextRefreshAt);
+        if (!this._indicator)
+            return;
+        this._indicator.update({
+            states: this._states,
+            enabled: this._enabled,
+            trendProvider: resolveTrendProvider(this._settings.get_string(TREND_KEY), this._enabled),
+            history: this._history.history,
+            lastRefreshAt: this._lastRefreshAt,
+            nextRefreshAt: this._nextRefreshAt,
+        });
     }
 }

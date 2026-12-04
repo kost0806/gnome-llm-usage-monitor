@@ -7,13 +7,13 @@ import {
     paceText,
     dailyAverageText,
     cycleDaysText,
-    averagePercent,
 } from '../ai-usage@local/lib/pace.js';
 
 test('monthCycle counts today as elapsed and ends on the next 1st', () => {
     const cycle = monthCycle(new Date(2026, 9, 14, 14, 32));
     assert.equal(cycle.elapsedDays, 14);
     assert.equal(cycle.totalDays, 31);
+    assert.deepEqual(cycle.startsAt, new Date(2026, 9, 1));
     assert.deepEqual(cycle.endsAt, new Date(2026, 10, 1));
 });
 
@@ -51,11 +51,4 @@ test('dailyAverageText falls back to a dash without usable input', () => {
 
 test('cycleDaysText shows elapsed/total days', () => {
     assert.equal(cycleDaysText({elapsedDays: 14, totalDays: 31}), '14/31일');
-});
-
-test('averagePercent is the rounded mean, null if any value is missing', () => {
-    assert.equal(averagePercent([42, 50]), 46);
-    assert.equal(averagePercent([42, 49]), 46);
-    assert.equal(averagePercent([42, null]), null);
-    assert.equal(averagePercent([]), null);
 });

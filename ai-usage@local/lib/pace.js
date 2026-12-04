@@ -13,6 +13,7 @@ export function monthCycle(now) {
     return {
         elapsedDays: now.getDate(),
         totalDays: new Date(year, month + 1, 0).getDate(),
+        startsAt: new Date(year, month, 1),
         endsAt: new Date(year, month + 1, 1),
     };
 }
@@ -46,11 +47,4 @@ export function dailyAverageText(provider, used, elapsedDays) {
 // "14/31일"
 export function cycleDaysText(cycle) {
     return `${cycle.elapsedDays}/${cycle.totalDays}일`;
-}
-
-// Simple mean of usage percents; null when any is unknown.
-export function averagePercent(percents) {
-    if (percents.length === 0 || percents.some(p => typeof p !== 'number'))
-        return null;
-    return Math.round(percents.reduce((sum, p) => sum + p, 0) / percents.length);
 }

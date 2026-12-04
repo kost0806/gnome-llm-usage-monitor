@@ -1,5 +1,5 @@
 // Panel button (two icon+capsule groups) and its dropdown menu.
-// Rendering only: state, timers and fetching live in extension.js.
+// Rendering only: state, timers, fetching and history live in extension.js.
 //
 // Provider state shape: {data: {used, limit, resetsAt} | null, error: string | null, loading: boolean}
 
@@ -22,16 +22,29 @@ import {
     resetText,
 } from './format.js';
 import {
-    averagePercent,
     cycleDaysText,
     dailyAverageText,
     expectedPercent,
     monthCycle,
     paceText,
 } from './pace.js';
+import {paintLegendKey, paintTrendChart} from './chart.js';
+import {
+    amountText,
+    forecastTexts,
+    limitChanges,
+    limitChangesText,
+    limitForecast,
+    trendChartModel,
+    trendSamples,
+} from './forecast.js';
+import {cycleKey, cycleSamples} from './history.js';
 
 const ICON_SIZE = 16;
 const BAR_WIDTH_PX = 300;
+const CHART_HEIGHT_PX = 80;
+const LEGEND_KEY_WIDTH_PX = 14;
+const LEGEND_KEY_HEIGHT_PX = 10;
 const TICK_WIDTH_PX = 2; // must match .ai-usage-bar-tick width in stylesheet.css
 const TICK_TOP_PX = -3;
 const TRACK_COLOR = '#ffffff';
@@ -39,6 +52,13 @@ const TRACK_ALPHA = 0.22;
 const STALE_OPACITY = 128; // 50%
 const LOADING_TEXT = '…';
 const MISSING_TEXT = '—';
+const UNSELECTED_ORNAMENT = PopupMenu.Ornament.NO_DOT ?? PopupMenu.Ornament.NONE;
+
+const TREND_LEGEND = Object.freeze([
+    Object.freeze({kind: 'usage', text: '사용량'}),
+    Object.freeze({kind: 'projection', text: '예상'}),
+    Object.freeze({kind: 'limit', text: '한도'}),
+]);
 
 export const PROVIDERS = Object.freeze([
     Object.freeze({key: 'claude', title: 'Claude', icon: 'claude.svg'}),
@@ -52,6 +72,35 @@ function createIcon(iconDir, fileName) {
         ? new Gio.FileIcon({file})
         : new Gio.ThemedIcon({name: 'dialog-question-symbolic'});
     return new St.Icon({gicon, icon_size: ICON_SIZE, y_align: Clutter.ActorAlign.CENTER});
+}
+
+function displayScale() {
+    return St.ThemeContext.get_for_stage(global.stage).scale_factor;
+}
+
+// Canvas sized in CSS px whose repaint hands a cairo context to `paint`.
+function createCanvas(widthPx, heightPx, paint) {
+    const canvas = new St.DrawingArea({
+        style: `width: ${widthPx}px; height: ${heightPx}px;`,
+        x_expand: false,
+        x_align: Clutter.ActorAlign.START,
+        y_align: Clutter.ActorAlign.CENTER,
+    });
+    canvas.connect('repaint', area => {
+        const cr = area.get_context();
+        const [width, height] = area.get_surface_size();
+        paint(cr, width, height, displayScale());
+        cr.$dispose();
+    });
+    return canvas;
+}
+
+// Overage / shortfall highlight.
+function setOver(label, isOver) {
+    if (isOver)
+        label.add_style_class_name('ai-usage-over');
+    else
+        label.remove_style_class_name('ai-usage-over');
 }
 
 function isStale(state) {
@@ -192,7 +241,7 @@ class ProgressBar {
         if (expected === null)
             return;
         // set_position takes actor pixels, not CSS px: apply the scale by hand.
-        const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+        const scale = displayScale();
         const x = fillWidthPx(expected, BAR_WIDTH_PX) - TICK_WIDTH_PX / 2;
         this._tick.set_position(x * scale, TICK_TOP_PX * scale);
     }
@@ -216,10 +265,7 @@ class PaceRow {
         const pace = paceText(percent, expected);
         this._expected.text = `${pace.expected} · `;
         this._gap.text = pace.gap;
-        if (pace.isOver)
-            this._gap.add_style_class_name('ai-usage-over');
-        else
-            this._gap.remove_style_class_name('ai-usage-over');
+        setOver(this._gap, pace.isOver);
         this._extra.text = extraText;
     }
 }
@@ -286,37 +332,128 @@ class ProviderBlock {
     }
 }
 
-// "두 AI 평균": mean of the enabled providers' percents against the shared
-// expected value. Hidden with fewer than two enabled providers, or unless
-// every enabled provider has a fresh (non-error) value.
-class AverageBlock {
-    constructor() {
+// Swatch + name for the trend chart's legend and the exhaustion row.
+// → [box, key, label]
+function createLegendItem(kind, text) {
+    const box = new St.BoxLayout({style_class: 'ai-usage-legend-item'});
+    const key = createCanvas(LEGEND_KEY_WIDTH_PX, LEGEND_KEY_HEIGHT_PX,
+        (cr, width, height, scale) => paintLegendKey(cr, width, height, kind, scale));
+    const label = new St.Label({text, y_align: Clutter.ActorAlign.CENTER});
+    box.add_child(key);
+    box.add_child(label);
+    return [box, key, label];
+}
+
+// Row as wide as the chart, so its two ends line up with the chart's.
+// → [row, left, right]
+function createChartWideRow(styleClass, left, right) {
+    const row = new St.BoxLayout({style_class: styleClass, style: `width: ${BAR_WIDTH_PX}px;`});
+    left.x_expand = true;
+    row.add_child(left);
+    row.add_child(right);
+    return [row, left, right];
+}
+
+// "한도 추이": one provider's usage and limit over the month (the limit as a
+// step line, so each increase shows), the month-end projection, the limit it
+// needs and the day the current one runs out (lib/forecast.js).
+class TrendBlock {
+    constructor(iconDir) {
         const [item, column] = createMenuBlock();
         this.item = item;
+        this._model = null;
 
-        const header = new St.BoxLayout({x_expand: true});
-        header.add_child(new St.Label({text: '두 AI 평균', style_class: 'ai-usage-block-header', x_expand: true}));
-        this._percent = new St.Label({style_class: 'ai-usage-value'});
-        header.add_child(this._percent);
+        const header = new St.BoxLayout({style_class: 'ai-usage-block-header'});
+        this._icons = {};
+        for (const provider of PROVIDERS) {
+            this._icons[provider.key] = createIcon(iconDir, provider.icon);
+            header.add_child(this._icons[provider.key]);
+        }
+        this._title = new St.Label({y_align: Clutter.ActorAlign.CENTER});
+        header.add_child(this._title);
 
-        this._bar = new ProgressBar();
-        this._pace = new PaceRow();
-        [header, this._bar.actor, this._pace.actor].forEach(child => column.add_child(child));
+        this._message = new St.Label({style_class: 'ai-usage-dim'});
+        this._body = new St.BoxLayout({
+            style_class: 'ai-usage-block',
+            orientation: Clutter.Orientation.VERTICAL,
+            x_expand: true,
+        });
+
+        // Top gridline value on the left, legend on the right.
+        const legend = new St.BoxLayout({style_class: 'ai-usage-legend'});
+        TREND_LEGEND.forEach(({kind, text}) => legend.add_child(createLegendItem(kind, text)[0]));
+        const [scaleRow, scale] = createChartWideRow('ai-usage-dim', new St.Label(), legend);
+        this._scale = scale;
+
+        this._chart = createCanvas(BAR_WIDTH_PX, CHART_HEIGHT_PX, (cr, width, height, scaleFactor) => {
+            if (this._model)
+                paintTrendChart(cr, width, height, this._model, scaleFactor);
+        });
+
+        const [axisRow, , axisEnd] = createChartWideRow('ai-usage-dim', new St.Label({text: '1일'}), new St.Label());
+        this._axisEnd = axisEnd;
+
+        const requiredRow = new St.BoxLayout({x_expand: true});
+        requiredRow.add_child(new St.Label({text: '월말 예상 필요 한도', x_expand: true}));
+        this._required = new St.Label({style_class: 'ai-usage-value ai-usage-strong'});
+        requiredRow.add_child(this._required);
+
+        const limitRow = new St.BoxLayout({style_class: 'ai-usage-dim', x_expand: true});
+        this._limit = new St.Label();
+        this._gap = new St.Label();
+        limitRow.add_child(this._limit);
+        limitRow.add_child(this._gap);
+
+        [this._exhaustionRow, this._exhaustionKey, this._exhaustion] = createLegendItem('exhaustion', '');
+        this._exhaustionRow.add_style_class_name('ai-usage-dim');
+
+        this._changes = new St.Label({style_class: 'ai-usage-dim'});
+
+        [scaleRow, this._chart, axisRow, requiredRow, limitRow, this._exhaustionRow, this._changes]
+            .forEach(child => this._body.add_child(child));
+        [header, this._message, this._body].forEach(child => column.add_child(child));
     }
 
-    // states: enabled providers only. → whether the block is shown.
-    update(states, cycle) {
-        const all = Object.values(states);
-        const isFresh = all.length >= 2 && all.every(state => state.data && state.error === null);
-        const percent = isFresh ? averagePercent(all.map(state => percentOf(state.data))) : null;
-        this.item.visible = percent !== null;
-        if (percent === null)
-            return false;
-        const expected = expectedPercent(cycle);
-        this._percent.text = `${percent}%`;
-        this._bar.set(percent, expected);
-        this._pace.set(percent, expected);
-        return true;
+    // provider: PROVIDERS entry. state: its ProviderState (a stale value still
+    // counts: the provider block shows the error). samples: this month's
+    // history (history.js cycleSamples).
+    update(provider, state, samples, cycle) {
+        const {key} = provider;
+        this._title.text = `${provider.title} 한도 추이`;
+        Object.entries(this._icons).forEach(([iconKey, icon]) => {
+            icon.visible = iconKey === key;
+        });
+
+        const usage = state.data;
+        const forecast = usage ? limitForecast(usage, cycle) : null;
+        this._body.visible = forecast !== null;
+        this._message.visible = forecast === null;
+        if (forecast === null) {
+            this._message.text = state.error ? MISSING_TEXT : LOADING_TEXT;
+            this._model = null;
+            return;
+        }
+
+        const series = trendSamples(samples, usage, cycle);
+        this._model = trendChartModel(series, forecast, cycle);
+        this._chart.queue_repaint();
+        this._scale.text = amountText(key, this._model.yMax);
+        this._axisEnd.text = `${cycle.totalDays}일`;
+
+        const texts = forecastTexts(key, forecast, cycle);
+        this._required.text = texts.required;
+        this._limit.text = texts.gap ? `${texts.limit} · ` : texts.limit;
+        this._gap.text = texts.gap;
+        setOver(this._gap, texts.isShort);
+
+        this._exhaustionRow.visible = texts.exhaustion !== '';
+        this._exhaustionKey.visible = this._model.exhaustion !== null;
+        this._exhaustion.text = texts.exhaustion;
+        setOver(this._exhaustion, forecast.exhaustionDay === 0);
+
+        const changes = limitChanges(series);
+        this._changes.visible = changes !== null;
+        this._changes.text = changes ? limitChangesText(key, changes) : '';
     }
 }
 
@@ -343,10 +480,39 @@ class ProviderSwitches {
     }
 }
 
+// "한도 추이 대상" submenu: which enabled provider the trend block follows.
+// Hidden while only one provider is enabled.
+class TrendTargetMenu {
+    constructor(onSelect) {
+        this.item = new PopupMenu.PopupSubMenuMenuItem('한도 추이 대상');
+        this._items = {};
+        for (const provider of PROVIDERS) {
+            const item = new PopupMenu.PopupMenuItem(provider.title);
+            item.connect('activate', () => onSelect(provider.key));
+            this.item.menu.addMenuItem(item);
+            this._items[provider.key] = item;
+        }
+    }
+
+    update(enabled, target) {
+        const isShown = enabled.length > 1;
+        this.item.visible = isShown;
+        // The open submenu is its own actor in the parent menu: hiding the
+        // item alone would leave its provider items showing.
+        if (!isShown)
+            this.item.menu.close(false);
+        for (const [key, item] of Object.entries(this._items)) {
+            item.visible = enabled.includes(key);
+            item.setOrnament(key === target ? PopupMenu.Ornament.DOT : UNSELECTED_ORNAMENT);
+        }
+    }
+}
+
 export const UsageIndicator = GObject.registerClass(
 class UsageIndicator extends PanelMenu.Button {
     // onToggle(key, isOn): a provider switch in the menu was flipped.
-    _init(iconDir, onRefresh, onToggle) {
+    // onSelectTrend(key): a provider was picked in "한도 추이 대상".
+    _init(iconDir, onRefresh, onToggle, onSelectTrend) {
         super._init(0.5, 'AI Usage', false);
 
         const panelBox = new St.BoxLayout({style_class: 'ai-usage-panel'});
@@ -361,15 +527,16 @@ class UsageIndicator extends PanelMenu.Button {
         }
         this.add_child(panelBox);
 
-        this._averageSeparator = new PopupMenu.PopupSeparatorMenuItem();
-        this.menu.addMenuItem(this._averageSeparator);
-        this._average = new AverageBlock();
-        this.menu.addMenuItem(this._average.item);
+        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        this._trend = new TrendBlock(iconDir);
+        this.menu.addMenuItem(this._trend.item);
 
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
         this._switches = new ProviderSwitches(onToggle);
         this.menu.addMenuItem(this._switches.item);
+        this._trendTarget = new TrendTargetMenu(onSelectTrend);
+        this.menu.addMenuItem(this._trendTarget.item);
 
         this._footer = new PopupMenu.PopupMenuItem('', {reactive: false, can_focus: false});
         this._footer.label.add_style_class_name('ai-usage-dim');
@@ -382,8 +549,10 @@ class UsageIndicator extends PanelMenu.Button {
 
     // states: {[key]: ProviderState} for the enabled providers only.
     // enabled: enabled provider keys (lib/providers.js).
-    update(states, enabled, lastRefreshAt, nextRefreshAt) {
-        const cycle = monthCycle(new Date());
+    // trendProvider: enabled key the trend block follows. history: history.js shape.
+    update({states, enabled, trendProvider, history, lastRefreshAt, nextRefreshAt}) {
+        const now = new Date();
+        const cycle = monthCycle(now);
         for (const {key} of PROVIDERS) {
             const isShown = enabled.includes(key) && states[key] !== undefined;
             this._groups[key].actor.visible = isShown;
@@ -394,7 +563,13 @@ class UsageIndicator extends PanelMenu.Button {
             this._blocks[key].update(states[key], cycle);
         }
         this._switches.update(enabled);
-        this._averageSeparator.visible = this._average.update(states, cycle);
+        this._trendTarget.update(enabled, trendProvider);
+        const trendState = states[trendProvider];
+        this._trend.item.visible = trendState !== undefined;
+        if (trendState) {
+            this._trend.update(PROVIDERS.find(provider => provider.key === trendProvider), trendState,
+                cycleSamples(history, trendProvider, cycleKey(now)), cycle);
+        }
         this._footer.label.text = footerText(lastRefreshAt, nextRefreshAt);
     }
 });

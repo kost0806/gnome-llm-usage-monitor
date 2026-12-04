@@ -4,7 +4,12 @@
     <key name="enabled-providers" type="as">
       <default>['claude', 'codex']</default>
       <summary>Providers to show</summary>
-      <description>Providers shown in the top bar and menu, fetched and included in the average. Known values: claude, codex. An empty or unknown-only list shows all.</description>
+      <description>Providers shown in the top bar and menu, and fetched. Known values: claude, codex. An empty or unknown-only list shows all.</description>
+    </key>
+    <key name="trend-provider" type="s">
+      <default>'claude'</default>
+      <summary>Provider of the limit trend</summary>
+      <description>Provider whose usage and limit history, month-end projection and required limit the menu's limit-trend block shows. Known values: claude, codex. When it is not enabled, the first enabled provider is used.</description>
     </key>
   </schema>
 </schemalist>
