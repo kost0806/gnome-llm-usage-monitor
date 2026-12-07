@@ -31,6 +31,7 @@ import {
     expectedPercent,
     monthCycle,
     paceText,
+    remainingPaceText,
 } from './pace.js';
 import {paintLegendKey, paintTrendChart} from './chart.js';
 import {
@@ -266,12 +267,11 @@ class PaceRow {
         [this._expected, this._gap, this._extra].forEach(label => this.actor.add_child(label));
     }
 
-    // percent, expected: usage percents. percent null → row hidden.
-    set(percent, expected, mode, extraText = '') {
-        this.actor.visible = percent !== null;
-        if (percent === null)
+    // pace: paceText / remainingPaceText result, null → row hidden.
+    set(pace, extraText = '') {
+        this.actor.visible = pace !== null;
+        if (pace === null)
             return;
-        const pace = paceText(percent, expected, shownExpected(expected, mode));
         this._expected.text = `${pace.expected} · `;
         this._gap.text = pace.gap;
         setOver(this._gap, pace.isOver);
@@ -315,6 +315,15 @@ class ProviderBlock {
             .forEach(child => column.add_child(child));
     }
 
+    // Usage mode: percents. Remaining mode: the provider's own unit.
+    _paceOf(data, used, expected, cycle, mode) {
+        if (used === null)
+            return null;
+        return mode === DisplayMode.REMAINING
+            ? remainingPaceText(this._provider.key, data, cycle)
+            : paceText(used, expected);
+    }
+
     // mode: format.js DisplayMode.
     update(state, cycle, mode) {
         const {data, error} = state;
@@ -329,7 +338,7 @@ class ProviderBlock {
             this._percent.text = '';
         }
         this._bar.set(shown.percent, used !== null ? shownExpected(expected, mode) : null, shown.color);
-        this._pace.set(used, expected, mode,
+        this._pace.set(this._paceOf(data, used, expected, cycle, mode),
             data ? dailyAverageText(this._provider.key, data.used, cycle.elapsedDays) : '');
 
         // Codex reports its own reset time; otherwise the cycle ends on the next 1st.

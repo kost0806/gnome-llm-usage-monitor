@@ -5,6 +5,7 @@ import {
     monthCycle,
     expectedPercent,
     paceText,
+    remainingPaceText,
     dailyAverageText,
     cycleDaysText,
 } from '../ai-usage@local/lib/pace.js';
@@ -34,13 +35,35 @@ test('paceText reports headroom when at or under expected', () => {
     assert.deepEqual(paceText(45, 45), {expected: '기댓값 45%', gap: '0%p 여유', isOver: false});
 });
 
-test('paceText labels the expected value it is given to show', () => {
-    assert.deepEqual(paceText(42, 45, 55), {expected: '기댓값 55%', gap: '3%p 여유', isOver: false});
-    assert.deepEqual(paceText(50, 45, 55), {expected: '기댓값 55%', gap: '5%p 초과', isOver: true});
-});
-
 test('paceText reports overage when above expected', () => {
     assert.deepEqual(paceText(50, 45), {expected: '기댓값 45%', gap: '5%p 초과', isOver: true});
+});
+
+const DEC_7 = {elapsedDays: 7, totalDays: 31};
+
+test('remainingPaceText shows what should be left, and the gap, in dollars for Claude', () => {
+    // Expected use so far: 233 × 7/31 = 52.61 → 180.39 should be left.
+    assert.deepEqual(remainingPaceText('claude', {used: 23.4, limit: 233}, DEC_7),
+        {expected: '기댓값 $180.39', gap: '$29.21 여유', isOver: false});
+    assert.deepEqual(remainingPaceText('claude', {used: 100, limit: 233}, DEC_7),
+        {expected: '기댓값 $180.39', gap: '$47.39 초과', isOver: true});
+});
+
+test('remainingPaceText uses whole credits for Codex', () => {
+    // Expected use so far: 5875 × 7/31 = 1326.61 → 4548.39 should be left.
+    assert.deepEqual(remainingPaceText('codex', {used: 121, limit: 5875}, DEC_7),
+        {expected: '기댓값 4548', gap: '1206 여유', isOver: false});
+});
+
+test('remainingPaceText does not flag an overage that rounds to nothing', () => {
+    // Expected use on day 1 of 31: 3100 / 31 = 100.
+    assert.deepEqual(remainingPaceText('codex', {used: 100.3, limit: 3100}, {elapsedDays: 1, totalDays: 31}),
+        {expected: '기댓값 3000', gap: '0 여유', isOver: false});
+});
+
+test('remainingPaceText is null without a usable limit', () => {
+    assert.equal(remainingPaceText('claude', {used: 5, limit: null}, DEC_7), null);
+    assert.equal(remainingPaceText('codex', {used: 5, limit: 0}, DEC_7), null);
 });
 
 test('dailyAverageText formats dollars for Claude and whole credits for Codex', () => {
