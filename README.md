@@ -13,9 +13,17 @@ Ubuntu 상단바에 Claude Enterprise 사용 금액과 Codex 크레딧 사용률
   - `현재 한도 $250 · $226 증액 필요`(노랑) 또는 `… · $87 여유`
   - 지금 속도로 현재 한도가 바닥나는 날(그래프의 노란 점) — 이미 넘었으면 `현재 한도 도달`, 남으면 `월말까지 현재 한도로 충분`
   - 이번 달 한도 변경 내역(`이번 달 한도 $150 → $250 · 변경 2회`, 변경이 있을 때만)
-- 한도 추이 대상: 메뉴의 `한도 추이 대상`에서 고릅니다(기본 Claude). 대상 AI를 끄면 켜져 있는 AI를 따라가고, 하나만 켜 두면 이 메뉴는 숨깁니다. 터미널에서는 `gsettings --schemadir ~/.local/share/gnome-shell/extensions/ai-usage@local/schemas set org.gnome.shell.extensions.ai-usage trend-provider codex`.
 - 기록: 조회에 성공할 때마다 켜져 있는 AI 모두의 사용량·한도를 `~/.local/state/ai-usage/history.json`에 하루 한 점(그날 마지막 값)으로 저장하고, 최근 3개월만 남깁니다. 설치 전이나 컴퓨터가 꺼져 있던 날은 점이 없어 앞뒤를 직선으로 잇고(월초는 0에서 시작), 한도 변경 내역은 기록을 시작한 뒤부터 보입니다.
-- 표시할 AI: 메뉴의 `표시할 AI` 하위 메뉴에서 Claude / Codex를 켜고 끕니다. 끈 AI는 상단바·메뉴에서 사라지고 조회도 하지 않습니다(Codex를 끄면 `codex app-server`도 종료). 마지막 하나는 끌 수 없습니다. 터미널에서는 `gsettings --schemadir ~/.local/share/gnome-shell/extensions/ai-usage@local/schemas set org.gnome.shell.extensions.ai-usage enabled-providers "['claude']"`.
+
+### 설정
+
+메뉴의 `설정` 하위 메뉴에 세 항목이 있습니다. 터미널에서는 `gsettings --schemadir ~/.local/share/gnome-shell/extensions/ai-usage@local/schemas set org.gnome.shell.extensions.ai-usage <키> <값>`.
+
+- 표시할 AI (`enabled-providers`, 예: `"['claude']"`): Claude / Codex를 켜고 끕니다. 끈 AI는 상단바·메뉴에서 사라지고 조회도 하지 않습니다(Codex를 끄면 `codex app-server`도 종료). 마지막 하나는 끌 수 없습니다.
+- 한도 추이 대상 (`trend-provider`, `claude` | `codex`, 기본 Claude): 한도 추이 블록이 따라갈 AI. 대상 AI를 끄면 켜져 있는 AI를 따라가고, 하나만 켜 두면 이 항목은 숨깁니다.
+- 표시 방식 (`display-mode`, `usage` | `remaining`, 기본 사용률): 상단바 캡슐과 메뉴의 AI별 블록을 무엇으로 보일지.
+  - 사용률: 지금까지 쓴 비율(`10%`). 캡슐·막대는 쓴 만큼 채움.
+  - 남은 크레딧: 한도에서 남은 양. 캡슐은 내림한 정수(`$209`, `5754`, 1만 이상은 `12.3k`), 메뉴는 `$209.60 / $233.00 남음`. 캡슐·막대는 남은 비율만큼 채우고(배터리처럼 줄어듦), 기댓값 눈금·`기댓값 N%`도 남은 비율 기준으로 바뀝니다. 색은 두 방식 모두 사용률 기준(75% 이상 노랑, 95% 이상 빨강)이고, 한도를 넘으면 음수(`-$7`)로 보입니다. 한도 추이 블록은 방식과 관계없이 사용량 기준입니다.
 
 - 대상: GNOME Shell 50 (Ubuntu 26.04, Wayland). 다른 버전이면 `ai-usage@local/metadata.json`의 `shell-version`을 `gnome-shell --version` 메이저 값으로 바꾸세요.
 - Claude: Claude Code 로그인 토큰(`~/.claude/.credentials.json`)으로 `api.anthropic.com/api/oauth/usage` 조회. Admin 키 불필요.

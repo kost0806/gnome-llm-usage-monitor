@@ -16,6 +16,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {ClaudeClient} from './lib/claude.js';
 import {CodexClient} from './lib/codex.js';
 import {ErrorKind, toProviderError} from './lib/errors.js';
+import {normalizeDisplayMode} from './lib/format.js';
 import {HistoryStore, defaultHistoryPath} from './lib/historyStore.js';
 import {UsageIndicator} from './lib/indicator.js';
 import {normalizeEnabled, resolveTrendProvider, setProviderEnabled} from './lib/providers.js';
@@ -24,6 +25,7 @@ const REFRESH_INTERVAL_SECONDS = 300;
 const MSG_UNEXPECTED = '알 수 없는 오류';
 const ENABLED_KEY = 'enabled-providers';
 const TREND_KEY = 'trend-provider';
+const DISPLAY_MODE_KEY = 'display-mode';
 
 const INITIAL_STATE = Object.freeze({data: null, error: null, loading: true});
 
@@ -48,16 +50,18 @@ export default class AiUsageExtension extends Extension {
         this._nextRefreshAt = null;
         this._history = new HistoryStore(defaultHistoryPath(), () => this._render());
 
-        this._indicator = new UsageIndicator(
-            this.dir.get_child('icons'),
-            () => this._refresh(),
-            (key, isOn) => this._setProviderEnabled(key, isOn),
-            key => this._settings.set_string(TREND_KEY, key));
+        this._indicator = new UsageIndicator(this.dir.get_child('icons'), {
+            onRefresh: () => this._refresh(),
+            onToggle: (key, isOn) => this._setProviderEnabled(key, isOn),
+            onSelectTrend: key => this._settings.set_string(TREND_KEY, key),
+            onSelectDisplayMode: mode => this._settings.set_string(DISPLAY_MODE_KEY, mode),
+        });
         Main.panel.addToStatusArea('ai-usage', this._indicator, 0, 'right');
 
         this._settingsIds = [
             this._settings.connect(`changed::${ENABLED_KEY}`, () => this._applyEnabled()),
             this._settings.connect(`changed::${TREND_KEY}`, () => this._render()),
+            this._settings.connect(`changed::${DISPLAY_MODE_KEY}`, () => this._render()),
         ];
         this._applyEnabled();
     }
@@ -176,6 +180,7 @@ export default class AiUsageExtension extends Extension {
             states: this._states,
             enabled: this._enabled,
             trendProvider: resolveTrendProvider(this._settings.get_string(TREND_KEY), this._enabled),
+            displayMode: normalizeDisplayMode(this._settings.get_string(DISPLAY_MODE_KEY)),
             history: this._history.history,
             lastRefreshAt: this._lastRefreshAt,
             nextRefreshAt: this._nextRefreshAt,

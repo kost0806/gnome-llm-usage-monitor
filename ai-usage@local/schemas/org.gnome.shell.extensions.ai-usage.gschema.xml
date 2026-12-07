@@ -11,5 +11,14 @@
       <summary>Provider of the limit trend</summary>
       <description>Provider whose usage and limit history, month-end projection and required limit the menu's limit-trend block shows. Known values: claude, codex. When it is not enabled, the first enabled provider is used.</description>
     </key>
+    <key name="display-mode" type="s">
+      <choices>
+        <choice value="usage"/>
+        <choice value="remaining"/>
+      </choices>
+      <default>'usage'</default>
+      <summary>How usage is shown</summary>
+      <description>usage: the top-bar capsules and the menu's provider blocks show the share of the limit used so far. remaining: they show what is left of the limit (dollars for Claude, credits for Codex), and the bars fill by the share left.</description>
+    </key>
   </schema>
 </schemalist>

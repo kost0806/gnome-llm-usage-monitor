@@ -34,6 +34,11 @@ test('paceText reports headroom when at or under expected', () => {
     assert.deepEqual(paceText(45, 45), {expected: '기댓값 45%', gap: '0%p 여유', isOver: false});
 });
 
+test('paceText labels the expected value it is given to show', () => {
+    assert.deepEqual(paceText(42, 45, 55), {expected: '기댓값 55%', gap: '3%p 여유', isOver: false});
+    assert.deepEqual(paceText(50, 45, 55), {expected: '기댓값 55%', gap: '5%p 초과', isOver: true});
+});
+
 test('paceText reports overage when above expected', () => {
     assert.deepEqual(paceText(50, 45), {expected: '기댓값 45%', gap: '5%p 초과', isOver: true});
 });

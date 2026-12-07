@@ -12,14 +12,18 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import {
+    DisplayMode,
+    capsuleText,
     fillColor,
     fillWidthPx,
     footerText,
+    gauge,
     hexToRgb,
     menuAmountText,
+    percentLabel,
     percentOf,
-    percentText,
     resetText,
+    shownExpected,
 } from './format.js';
 import {
     cycleDaysText,
@@ -142,6 +146,7 @@ function pillPath(cr, width, height) {
 class UsageCapsule {
     constructor() {
         this._percent = null;
+        this._color = fillColor(null);
         // BinLayout gives every layer the capsule's full box. Explicit
         // x/y_expand stops the layers' expand from stretching the pill.
         this.actor = new St.Widget({
@@ -161,12 +166,13 @@ class UsageCapsule {
         this._labels = [baseLabel, frontLabel];
     }
 
-    // percent null → empty track.
-    set(text, percent) {
+    // percent: share to fill (format.js gauge), null → empty track.
+    set(text, percent, color = fillColor(percent)) {
         this._labels.forEach(label => {
             label.text = text;
         });
         this._percent = percent;
+        this._color = color;
         this._canvas.queue_repaint();
     }
 
@@ -183,7 +189,7 @@ class UsageCapsule {
         if (fillWidth > 0) {
             // Square right edge while partial; the pill clip rounds it at 100%.
             cr.rectangle(0, 0, fillWidth, height);
-            cr.setSourceRGB(...hexToRgb(fillColor(this._percent)));
+            cr.setSourceRGB(...hexToRgb(this._color));
             cr.fill();
         }
         cr.$dispose();
@@ -196,6 +202,7 @@ class UsageCapsule {
 
 class PanelGroup {
     constructor(provider, iconDir) {
+        this._provider = provider;
         this.actor = new St.BoxLayout({style_class: 'ai-usage-group'});
         this.actor.add_child(createIcon(iconDir, provider.icon));
         this._capsule = new UsageCapsule();
@@ -203,13 +210,14 @@ class PanelGroup {
         this.actor.add_child(this._capsule.actor);
     }
 
-    update(state) {
+    update(state, mode) {
         if (!state.data) {
             this._capsule.set(state.error ? MISSING_TEXT : LOADING_TEXT, null);
             this.actor.opacity = 255;
             return;
         }
-        this._capsule.set(percentText(state.data), percentOf(state.data));
+        const {percent, color} = gauge(state.data, mode);
+        this._capsule.set(capsuleText(this._provider.key, state.data, mode), percent, color);
         this.actor.opacity = isStale(state) ? STALE_OPACITY : 255;
     }
 }
@@ -231,11 +239,12 @@ class ProgressBar {
         this.set(null, null);
     }
 
-    // percent null → empty track; expected null → no tick.
-    set(percent, expected) {
+    // percent null → empty track; expected null → no tick. Both in the terms
+    // the bar fills by (format.js gauge / shownExpected).
+    set(percent, expected, color = fillColor(percent)) {
         // CSS px so St applies the display scale factor.
         this._fill.set_style(
-            `width: ${fillWidthPx(percent, BAR_WIDTH_PX)}px; background-color: ${fillColor(percent)};`);
+            `width: ${fillWidthPx(percent, BAR_WIDTH_PX)}px; background-color: ${color};`);
 
         this._tick.visible = expected !== null;
         if (expected === null)
@@ -257,12 +266,12 @@ class PaceRow {
         [this._expected, this._gap, this._extra].forEach(label => this.actor.add_child(label));
     }
 
-    // percent null → row hidden.
-    set(percent, expected, extraText = '') {
+    // percent, expected: usage percents. percent null → row hidden.
+    set(percent, expected, mode, extraText = '') {
         this.actor.visible = percent !== null;
         if (percent === null)
             return;
-        const pace = paceText(percent, expected);
+        const pace = paceText(percent, expected, shownExpected(expected, mode));
         this._expected.text = `${pace.expected} · `;
         this._gap.text = pace.gap;
         setOver(this._gap, pace.isOver);
@@ -306,19 +315,21 @@ class ProviderBlock {
             .forEach(child => column.add_child(child));
     }
 
-    update(state, cycle) {
+    // mode: format.js DisplayMode.
+    update(state, cycle, mode) {
         const {data, error} = state;
-        const percent = data ? percentOf(data) : null;
+        const used = data ? percentOf(data) : null;
+        const shown = data ? gauge(data, mode) : {percent: null, color: fillColor(null)};
         const expected = expectedPercent(cycle);
         if (data) {
-            this._amount.text = menuAmountText(this._provider.key, data);
-            this._percent.text = percentText(data);
+            this._amount.text = menuAmountText(this._provider.key, data, mode);
+            this._percent.text = percentLabel(shown.percent);
         } else {
             this._amount.text = error ? MISSING_TEXT : LOADING_TEXT;
             this._percent.text = '';
         }
-        this._bar.set(percent, percent !== null ? expected : null);
-        this._pace.set(percent, expected,
+        this._bar.set(shown.percent, used !== null ? shownExpected(expected, mode) : null, shown.color);
+        this._pace.set(used, expected, mode,
             data ? dailyAverageText(this._provider.key, data.used, cycle.elapsedDays) : '');
 
         // Codex reports its own reset time; otherwise the cycle ends on the next 1st.
@@ -457,16 +468,16 @@ class TrendBlock {
     }
 }
 
-// "표시할 AI" submenu: one switch per provider. The last enabled provider's
+// "표시할 AI" section: one switch per provider. The last enabled provider's
 // switch is insensitive, so at least one provider always stays on.
 class ProviderSwitches {
-    constructor(onToggle) {
-        this.item = new PopupMenu.PopupSubMenuMenuItem('표시할 AI');
+    constructor(menu, onToggle) {
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('표시할 AI'));
         this._switches = {};
         for (const provider of PROVIDERS) {
             const item = new PopupMenu.PopupSwitchMenuItem(provider.title, true);
             item.connect('toggled', (_item, isOn) => onToggle(provider.key, isOn));
-            this.item.menu.addMenuItem(item);
+            menu.addMenuItem(item);
             this._switches[provider.key] = item;
         }
     }
@@ -480,39 +491,65 @@ class ProviderSwitches {
     }
 }
 
-// "한도 추이 대상" submenu: which enabled provider the trend block follows.
-// Hidden while only one provider is enabled.
-class TrendTargetMenu {
-    constructor(onSelect) {
-        this.item = new PopupMenu.PopupSubMenuMenuItem('한도 추이 대상');
+// One-of-many section under a labelled separator; the chosen item has a dot.
+// choices: [{key, title}]. Hidden while fewer than two choices are available.
+class ChoiceSection {
+    constructor(menu, heading, choices, onSelect) {
+        this._heading = new PopupMenu.PopupSeparatorMenuItem(heading);
+        menu.addMenuItem(this._heading);
         this._items = {};
-        for (const provider of PROVIDERS) {
-            const item = new PopupMenu.PopupMenuItem(provider.title);
-            item.connect('activate', () => onSelect(provider.key));
-            this.item.menu.addMenuItem(item);
-            this._items[provider.key] = item;
+        for (const {key, title} of choices) {
+            const item = new PopupMenu.PopupMenuItem(title);
+            item.connect('activate', () => onSelect(key));
+            menu.addMenuItem(item);
+            this._items[key] = item;
         }
     }
 
-    update(enabled, target) {
-        const isShown = enabled.length > 1;
-        this.item.visible = isShown;
-        // The open submenu is its own actor in the parent menu: hiding the
-        // item alone would leave its provider items showing.
-        if (!isShown)
-            this.item.menu.close(false);
+    // available: keys whose items show (default: all).
+    update(selected, available = Object.keys(this._items)) {
+        const isShown = available.length > 1;
+        this._heading.visible = isShown;
         for (const [key, item] of Object.entries(this._items)) {
-            item.visible = enabled.includes(key);
-            item.setOrnament(key === target ? PopupMenu.Ornament.DOT : UNSELECTED_ORNAMENT);
+            item.visible = isShown && available.includes(key);
+            item.setOrnament(key === selected ? PopupMenu.Ornament.DOT : UNSELECTED_ORNAMENT);
         }
+    }
+}
+
+const DISPLAY_MODE_CHOICES = Object.freeze([
+    Object.freeze({key: DisplayMode.USAGE, title: '사용률'}),
+    Object.freeze({key: DisplayMode.REMAINING, title: '남은 크레딧'}),
+]);
+
+// "설정" submenu: which providers show, which one the limit trend follows
+// ("한도 추이 대상", hidden while only one is enabled) and how usage is shown
+// ("표시 방식"). Sections under labelled separators rather than nested
+// submenus, which GNOME Shell's popup menus do not support well.
+class SettingsMenu {
+    constructor({onToggle, onSelectTrend, onSelectDisplayMode}) {
+        this.item = new PopupMenu.PopupSubMenuMenuItem('설정');
+        const {menu} = this.item;
+        this._switches = new ProviderSwitches(menu, onToggle);
+        this._trendTarget = new ChoiceSection(menu, '한도 추이 대상',
+            PROVIDERS.map(({key, title}) => ({key, title})), onSelectTrend);
+        this._displayMode = new ChoiceSection(menu, '표시 방식', DISPLAY_MODE_CHOICES, onSelectDisplayMode);
+    }
+
+    update({enabled, trendProvider, displayMode}) {
+        this._switches.update(enabled);
+        this._trendTarget.update(trendProvider, enabled);
+        this._displayMode.update(displayMode);
     }
 }
 
 export const UsageIndicator = GObject.registerClass(
 class UsageIndicator extends PanelMenu.Button {
-    // onToggle(key, isOn): a provider switch in the menu was flipped.
-    // onSelectTrend(key): a provider was picked in "한도 추이 대상".
-    _init(iconDir, onRefresh, onToggle, onSelectTrend) {
+    // callbacks.onRefresh(): "지금 새로고침" was picked.
+    // callbacks.onToggle(key, isOn): a provider switch in "설정" was flipped.
+    // callbacks.onSelectTrend(key): a provider was picked in "한도 추이 대상".
+    // callbacks.onSelectDisplayMode(mode): a mode was picked in "표시 방식".
+    _init(iconDir, callbacks) {
         super._init(0.5, 'AI Usage', false);
 
         const panelBox = new St.BoxLayout({style_class: 'ai-usage-panel'});
@@ -533,24 +570,23 @@ class UsageIndicator extends PanelMenu.Button {
 
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
-        this._switches = new ProviderSwitches(onToggle);
-        this.menu.addMenuItem(this._switches.item);
-        this._trendTarget = new TrendTargetMenu(onSelectTrend);
-        this.menu.addMenuItem(this._trendTarget.item);
+        this._settingsMenu = new SettingsMenu(callbacks);
+        this.menu.addMenuItem(this._settingsMenu.item);
 
         this._footer = new PopupMenu.PopupMenuItem('', {reactive: false, can_focus: false});
         this._footer.label.add_style_class_name('ai-usage-dim');
         this.menu.addMenuItem(this._footer);
 
         const refreshItem = new PopupMenu.PopupMenuItem('지금 새로고침');
-        refreshItem.connect('activate', () => onRefresh());
+        refreshItem.connect('activate', () => callbacks.onRefresh());
         this.menu.addMenuItem(refreshItem);
     }
 
     // states: {[key]: ProviderState} for the enabled providers only.
     // enabled: enabled provider keys (lib/providers.js).
     // trendProvider: enabled key the trend block follows. history: history.js shape.
-    update({states, enabled, trendProvider, history, lastRefreshAt, nextRefreshAt}) {
+    // displayMode: format.js DisplayMode for the capsules and provider blocks.
+    update({states, enabled, trendProvider, displayMode, history, lastRefreshAt, nextRefreshAt}) {
         const now = new Date();
         const cycle = monthCycle(now);
         for (const {key} of PROVIDERS) {
@@ -559,11 +595,10 @@ class UsageIndicator extends PanelMenu.Button {
             this._blocks[key].item.visible = isShown;
             if (!isShown)
                 continue;
-            this._groups[key].update(states[key]);
-            this._blocks[key].update(states[key], cycle);
+            this._groups[key].update(states[key], displayMode);
+            this._blocks[key].update(states[key], cycle, displayMode);
         }
-        this._switches.update(enabled);
-        this._trendTarget.update(enabled, trendProvider);
+        this._settingsMenu.update({enabled, trendProvider, displayMode});
         const trendState = states[trendProvider];
         this._trend.item.visible = trendState !== undefined;
         if (trendState) {

@@ -24,11 +24,13 @@ export function expectedPercent(cycle) {
 }
 
 // {expected: '기댓값 45%', gap: '3%p 여유' | '5%p 초과', isOver}
-export function paceText(percent, expected) {
+// percent and expected are usage percents; shown is the expected value as the
+// bar shows it (format.js shownExpected: the share left in remaining mode).
+export function paceText(percent, expected, shown = expected) {
     const gap = percent - expected;
     const isOver = gap > 0;
     return {
-        expected: `기댓값 ${expected}%`,
+        expected: `기댓값 ${shown}%`,
         gap: isOver ? `${gap}%p 초과` : `${-gap}%p 여유`,
         isOver,
     };
