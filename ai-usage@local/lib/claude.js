@@ -22,6 +22,7 @@ import Soup from 'gi://Soup?version=3.0';
 
 import {ErrorKind, ProviderError} from './errors.js';
 import {parseClaudeUsage} from './parse.js';
+import {proxyFromEnvironment} from './proxy.js';
 
 Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 Gio._promisify(Gio.File.prototype, 'load_contents_async');
@@ -55,9 +56,21 @@ async function readAccessToken(cancellable) {
     throw new ProviderError(ErrorKind.AUTH, MSG_NO_LOGIN);
 }
 
+// Session through the environment's HTTPS proxy when there is one, the one
+// `codex app-server` inherits (lib/proxy.js); otherwise GNOME's proxy settings.
+function createSession() {
+    const proxy = proxyFromEnvironment(name => GLib.getenv(name));
+    if (!proxy)
+        return new Soup.Session({timeout: TIMEOUT_SECONDS});
+    return new Soup.Session({
+        timeout: TIMEOUT_SECONDS,
+        proxy_resolver: Gio.SimpleProxyResolver.new(proxy.uri, proxy.ignoreHosts),
+    });
+}
+
 export class ClaudeClient {
     constructor() {
-        this._session = new Soup.Session({timeout: TIMEOUT_SECONDS});
+        this._session = createSession();
         this._cancellable = null;
     }
 
@@ -80,6 +93,8 @@ export class ClaudeClient {
         } catch (error) {
             if (isCancelled(error))
                 throw new ProviderError(ErrorKind.CANCELLED, 'cancelled');
+            // The menu keeps it short; the journal gets the cause (DNS, proxy, TLS…).
+            console.error(`ai-usage: claude request failed: ${error.message}`);
             throw new ProviderError(ErrorKind.NETWORK, MSG_NETWORK);
         }
 

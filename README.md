@@ -28,6 +28,7 @@ Ubuntu 상단바에 Claude Enterprise 사용 금액과 Codex 크레딧 사용률
 - 대상: GNOME Shell 50 (Ubuntu 26.04, Wayland). 다른 버전이면 `ai-usage@local/metadata.json`의 `shell-version`을 `gnome-shell --version` 메이저 값으로 바꾸세요.
 - Claude: Claude Code 로그인 토큰(`~/.claude/.credentials.json`)으로 `api.anthropic.com/api/oauth/usage` 조회. Admin 키 불필요.
 - Codex: 확장이 `codex app-server`를 자식 프로세스로 띄워 `account/rateLimits/read` 조회.
+- 프록시: Codex는 GNOME Shell의 환경 변수를 물려받아 그 프록시를 씁니다. Claude 조회도 같은 길로 가도록, GNOME Shell 환경에 `https_proxy` / `HTTPS_PROXY` / `all_proxy` / `ALL_PROXY`(이 순서)가 있으면 그 프록시와 `no_proxy`를 쓰고, 없을 때만 GNOME 설정 → 네트워크 프록시를 따릅니다. 환경 변수는 `/etc/environment`나 `~/.config/environment.d/*.conf`에 두고 다시 로그인해야 GNOME Shell에 들어갑니다(`~/.bashrc`는 터미널에만 적용). 연결 실패 원인은 `journalctl -f -o cat /usr/bin/gnome-shell`의 `ai-usage: claude request failed:` 줄에 남습니다.
 
 ## 설치
 
