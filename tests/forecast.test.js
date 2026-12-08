@@ -201,27 +201,22 @@ test('plotX maps days onto the plot between the insets', () => {
 
 const kinds = labels => labels.map(({kind, text}) => `${kind}:${text}`);
 
-test('axisLabels puts today and the exhaustion day under their dots, between the month ends', () => {
-    const labels = axisLabels({totalDays: 31, today: 10, exhaustion: {x: 25.4, day: 26}}, 3);
-    assert.deepEqual(kinds(labels), ['today:10일', 'exhaustion:26일', 'start:1일', 'end:31일']);
+test('axisLabels puts the exhaustion day under its dot, between the month ends', () => {
+    const labels = axisLabels({totalDays: 31, exhaustion: {x: 25.4, day: 26}}, 3);
+    assert.deepEqual(kinds(labels), ['exhaustion:26일', 'start:1일', 'end:31일']);
     assert.deepEqual(labels.map(({anchor, x}) => [anchor, x]),
-        [['center', 10], ['center', 25.4], ['start', 0], ['end', 31]]);
+        [['center', 25.4], ['start', 0], ['end', 31]]);
 });
 
-test('axisLabels drops a label too close to one that matters more', () => {
-    // Today near the start hides "1일"; the exhaustion day near the end hides "31일".
-    assert.deepEqual(kinds(axisLabels({totalDays: 31, today: 2, exhaustion: {x: 30.2, day: 31}}, 3)),
-        ['today:2일', 'exhaustion:31일']);
-    // The exhaustion day next to today gives way to today.
-    assert.deepEqual(kinds(axisLabels({totalDays: 31, today: 10, exhaustion: {x: 11.5, day: 12}}, 3)),
-        ['today:10일', 'start:1일', 'end:31일']);
+test('axisLabels drops a month end too close to the exhaustion day', () => {
+    assert.deepEqual(kinds(axisLabels({totalDays: 31, exhaustion: {x: 30.2, day: 31}}, 3)),
+        ['exhaustion:31일', 'start:1일']);
+    assert.deepEqual(kinds(axisLabels({totalDays: 31, exhaustion: {x: 1.6, day: 2}}, 3)),
+        ['exhaustion:2일', 'end:31일']);
 });
 
-test('axisLabels without an exhaustion dot', () => {
-    assert.deepEqual(kinds(axisLabels({totalDays: 30, today: 15, exhaustion: null}, 3)),
-        ['today:15일', 'start:1일', 'end:30일']);
-    assert.deepEqual(kinds(axisLabels({totalDays: 30, today: 30, exhaustion: null}, 3)),
-        ['today:30일', 'start:1일']);
+test('axisLabels without an exhaustion dot shows the month ends only', () => {
+    assert.deepEqual(kinds(axisLabels({totalDays: 30, exhaustion: null}, 3)), ['start:1일', 'end:30일']);
 });
 
 test('axisLabelLeft centers a dot label on its dot but keeps it inside the row', () => {

@@ -154,14 +154,13 @@ export function plotX(x, totalDays, width, inset) {
 }
 
 // The chart's x-axis labels: the month's first and last day at the ends, and
-// the day under each dot: today (the usage dot) and the day the current limit
-// runs out (the exhaustion dot). Dot labels come first, and a label whose x is
-// within `minGap` days of one already kept is dropped, so they never overlap.
-// chart: {totalDays, today: day, exhaustion: {x, day} | null}.
-// → [{kind: 'today' | 'exhaustion' | 'start' | 'end', anchor: 'center' | 'start' | 'end', x, text}]
-export function axisLabels({totalDays, today, exhaustion}, minGap) {
+// the day the current limit runs out under the exhaustion dot. That label
+// comes first: a month end whose x is within `minGap` days of a label already
+// kept is dropped, so they never overlap.
+// chart: {totalDays, exhaustion: {x, day} | null}.
+// → [{kind: 'exhaustion' | 'start' | 'end', anchor: 'center' | 'start' | 'end', x, text}]
+export function axisLabels({totalDays, exhaustion}, minGap) {
     const candidates = [
-        {kind: 'today', anchor: 'center', x: today, day: today},
         exhaustion ? {kind: 'exhaustion', anchor: 'center', x: exhaustion.x, day: exhaustion.day} : null,
         {kind: 'start', anchor: 'start', x: 0, day: 1},
         {kind: 'end', anchor: 'end', x: totalDays, day: totalDays},

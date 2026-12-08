@@ -431,14 +431,13 @@ class AxisLayout extends Clutter.LayoutManager {
 // Labels no closer than this (CSS px, about one "31일" plus a gap) to each other.
 const AXIS_LABEL_MIN_GAP_PX = 32;
 const AXIS_LABEL_STYLES = Object.freeze({
-    today: `color: ${TREND_COLORS.usage};`,
     exhaustion: `color: ${TREND_COLORS.exhaustion};`,
     start: '',
     end: '',
 });
 
-// Chart x axis: "1일" and the month's last day at the ends, and the day under
-// the usage dot (today, blue) and the exhaustion dot (yellow).
+// Chart x axis: "1일" and the month's last day at the ends, and the day the
+// current limit runs out under the exhaustion dot (yellow).
 class AxisRow {
     constructor() {
         this._layout = new AxisLayout();
@@ -559,7 +558,6 @@ class TrendBlock {
         const {exhaustion} = this._model;
         this._axis.set({
             totalDays: cycle.totalDays,
-            today: cycle.elapsedDays,
             exhaustion: exhaustion ? {x: exhaustion.x, day: forecast.exhaustionDay} : null,
         });
 
