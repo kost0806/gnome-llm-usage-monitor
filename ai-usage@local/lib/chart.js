@@ -5,6 +5,7 @@
 
 import Cairo from 'cairo';
 
+import {plotX} from './forecast.js';
 import {hexToRgb} from './format.js';
 
 // Usage and limit: categorical blue and orange, checked for color-vision
@@ -24,8 +25,10 @@ const LINE_WIDTH = 2;
 const DASH = [4, 3];
 const DOT_RADIUS = 4;
 const RING_WIDTH = 2;
-// Inset so end dots, their rings and round caps stay inside the canvas.
-const PAD = DOT_RADIUS + RING_WIDTH;
+// Inset so end dots, their rings and round caps stay inside the canvas. The
+// x-axis labels under the chart (indicator.js AxisRow) use it to find the dots.
+export const PLOT_INSET_PX = DOT_RADIUS + RING_WIDTH;
+const PAD = PLOT_INSET_PX;
 
 function setColor(cr, hex, alpha = 1) {
     cr.setSourceRGBA(...hexToRgb(hex), alpha);
@@ -78,7 +81,7 @@ export function paintTrendChart(cr, width, height, model, scale = 1) {
     const pad = PAD * scale;
     const [left, right, top, bottom] = [pad, width - pad, pad, height - pad];
     const toPx = ({x, y}) => [
-        left + x / model.totalDays * (right - left),
+        plotX(x, model.totalDays, width, pad),
         bottom - y / model.yMax * (bottom - top),
     ];
 

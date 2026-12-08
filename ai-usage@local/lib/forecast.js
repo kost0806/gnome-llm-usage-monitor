@@ -147,6 +147,43 @@ export function trendChartModel(samples, forecast, cycle) {
     return {totalDays, yMax: niceCeil(highest * HEADROOM), usage, limit, limitAhead, projection, exhaustion};
 }
 
+// Chart x (days) → pixels across a plot `width` wide, inset by `inset` on both
+// sides (lib/chart.js keeps its end dots inside the canvas that way).
+export function plotX(x, totalDays, width, inset) {
+    return inset + x / totalDays * (width - 2 * inset);
+}
+
+// The chart's x-axis labels: the month's first and last day at the ends, and
+// the day under each dot: today (the usage dot) and the day the current limit
+// runs out (the exhaustion dot). Dot labels come first, and a label whose x is
+// within `minGap` days of one already kept is dropped, so they never overlap.
+// chart: {totalDays, today: day, exhaustion: {x, day} | null}.
+// → [{kind: 'today' | 'exhaustion' | 'start' | 'end', anchor: 'center' | 'start' | 'end', x, text}]
+export function axisLabels({totalDays, today, exhaustion}, minGap) {
+    const candidates = [
+        {kind: 'today', anchor: 'center', x: today, day: today},
+        exhaustion ? {kind: 'exhaustion', anchor: 'center', x: exhaustion.x, day: exhaustion.day} : null,
+        {kind: 'start', anchor: 'start', x: 0, day: 1},
+        {kind: 'end', anchor: 'end', x: totalDays, day: totalDays},
+    ];
+    const kept = [];
+    for (const label of candidates) {
+        if (label && kept.every(other => Math.abs(other.x - label.x) >= minGap))
+            kept.push(label);
+    }
+    return kept.map(({kind, anchor, x, day}) => ({kind, anchor, x, text: `${day}일`}));
+}
+
+// Left edge of a label `width` wide in a row `rowWidth` wide: the ends sit on
+// the row's edges, a dot label centers on `centerX` without leaving the row.
+export function axisLabelLeft(anchor, centerX, width, rowWidth) {
+    if (anchor === 'start')
+        return 0;
+    if (anchor === 'end')
+        return rowWidth - width;
+    return Math.max(0, Math.min(rowWidth - width, centerX - width / 2));
+}
+
 // Claude: "$413" / "$112.50" (cents only when there are any), Codex: "6200".
 export function amountText(provider, value) {
     if (!isAmount(value))

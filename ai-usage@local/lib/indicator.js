@@ -33,9 +33,12 @@ import {
     paceText,
     remainingPaceText,
 } from './pace.js';
-import {paintLegendKey, paintTrendChart} from './chart.js';
+import {PLOT_INSET_PX, TREND_COLORS, paintLegendKey, paintTrendChart} from './chart.js';
 import {
     amountText,
+    axisLabelLeft,
+    axisLabels,
+    plotX,
     forecastTexts,
     limitChanges,
     limitChangesText,
@@ -374,6 +377,102 @@ function createChartWideRow(styleClass, left, right) {
     return [row, left, right];
 }
 
+// Places each x-axis label under its point of the chart (forecast.js
+// axisLabelLeft). The row's width comes from its style; a label's x is in
+// chart days and maps onto the row like the chart maps it onto the canvas.
+const AxisLayout = GObject.registerClass(
+class AxisLayout extends Clutter.LayoutManager {
+    _init() {
+        super._init();
+        this._totalDays = 1;
+        this._placements = new Map();
+    }
+
+    // placements: Map(label → {anchor, x}) for the labels shown.
+    place(totalDays, placements) {
+        this._totalDays = totalDays;
+        this._placements = placements;
+        this.layout_changed();
+    }
+
+    vfunc_get_preferred_width(_container, _forHeight) {
+        return [0, 0];
+    }
+
+    vfunc_get_preferred_height(container, _forWidth) {
+        const heights = container.get_children()
+            .filter(child => child.visible)
+            .map(child => child.get_preferred_height(-1)[1]);
+        const height = Math.max(0, ...heights);
+        return [height, height];
+    }
+
+    vfunc_allocate(container, box) {
+        const rowWidth = box.get_width();
+        const inset = PLOT_INSET_PX * displayScale();
+        for (const child of container.get_children()) {
+            const placement = this._placements.get(child);
+            if (!child.visible || !placement)
+                continue;
+            const [, width] = child.get_preferred_width(-1);
+            const [, height] = child.get_preferred_height(width);
+            const center = plotX(placement.x, this._totalDays, rowWidth, inset);
+            const left = Math.round(box.x1 + axisLabelLeft(placement.anchor, center, width, rowWidth));
+            const childBox = new Clutter.ActorBox();
+            childBox.x1 = left;
+            childBox.y1 = box.y1;
+            childBox.x2 = left + width;
+            childBox.y2 = box.y1 + height;
+            child.allocate(childBox);
+        }
+    }
+});
+
+// Labels no closer than this (CSS px, about one "31일" plus a gap) to each other.
+const AXIS_LABEL_MIN_GAP_PX = 32;
+const AXIS_LABEL_STYLES = Object.freeze({
+    today: `color: ${TREND_COLORS.usage};`,
+    exhaustion: `color: ${TREND_COLORS.exhaustion};`,
+    start: '',
+    end: '',
+});
+
+// Chart x axis: "1일" and the month's last day at the ends, and the day under
+// the usage dot (today, blue) and the exhaustion dot (yellow).
+class AxisRow {
+    constructor() {
+        this._layout = new AxisLayout();
+        this.actor = new St.Widget({
+            style_class: 'ai-usage-dim',
+            style: `width: ${BAR_WIDTH_PX}px;`,
+            layout_manager: this._layout,
+            x_expand: false,
+            x_align: Clutter.ActorAlign.START,
+        });
+        this._labels = {};
+        for (const [kind, style] of Object.entries(AXIS_LABEL_STYLES)) {
+            this._labels[kind] = new St.Label({style});
+            this.actor.add_child(this._labels[kind]);
+        }
+    }
+
+    // chart: forecast.js axisLabels() input.
+    set(chart) {
+        const pxPerDay = (BAR_WIDTH_PX - 2 * PLOT_INSET_PX) / chart.totalDays;
+        const shown = axisLabels(chart, AXIS_LABEL_MIN_GAP_PX / pxPerDay);
+        const placements = new Map();
+        for (const [kind, label] of Object.entries(this._labels)) {
+            const entry = shown.find(item => item.kind === kind);
+            label.visible = entry !== undefined;
+            if (!entry)
+                continue;
+            label.text = entry.text;
+            placements.set(label, {anchor: entry.anchor, x: entry.x});
+        }
+        this._layout.place(chart.totalDays, placements);
+    }
+}
+
 // "한도 추이": one provider's usage and limit over the month (the limit as a
 // step line, so each increase shows), the month-end projection, the limit it
 // needs and the day the current one runs out (lib/forecast.js).
@@ -410,8 +509,7 @@ class TrendBlock {
                 paintTrendChart(cr, width, height, this._model, scaleFactor);
         });
 
-        const [axisRow, , axisEnd] = createChartWideRow('ai-usage-dim', new St.Label({text: '1일'}), new St.Label());
-        this._axisEnd = axisEnd;
+        this._axis = new AxisRow();
 
         const requiredRow = new St.BoxLayout({x_expand: true});
         requiredRow.add_child(new St.Label({text: '월말 예상 필요 한도', x_expand: true}));
@@ -429,7 +527,7 @@ class TrendBlock {
 
         this._changes = new St.Label({style_class: 'ai-usage-dim'});
 
-        [scaleRow, this._chart, axisRow, requiredRow, limitRow, this._exhaustionRow, this._changes]
+        [scaleRow, this._chart, this._axis.actor, requiredRow, limitRow, this._exhaustionRow, this._changes]
             .forEach(child => this._body.add_child(child));
         [header, this._message, this._body].forEach(child => column.add_child(child));
     }
@@ -458,7 +556,12 @@ class TrendBlock {
         this._model = trendChartModel(series, forecast, cycle);
         this._chart.queue_repaint();
         this._scale.text = amountText(key, this._model.yMax);
-        this._axisEnd.text = `${cycle.totalDays}일`;
+        const {exhaustion} = this._model;
+        this._axis.set({
+            totalDays: cycle.totalDays,
+            today: cycle.elapsedDays,
+            exhaustion: exhaustion ? {x: exhaustion.x, day: forecast.exhaustionDay} : null,
+        });
 
         const texts = forecastTexts(key, forecast, cycle);
         this._required.text = texts.required;

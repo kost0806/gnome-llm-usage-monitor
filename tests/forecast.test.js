@@ -3,12 +3,15 @@ import assert from 'node:assert/strict';
 
 import {
     amountText,
+    axisLabelLeft,
+    axisLabels,
     exhaustionDay,
     forecastTexts,
     limitChanges,
     limitChangesText,
     limitForecast,
     niceCeil,
+    plotX,
     projectedUsage,
     trendChartModel,
     trendSamples,
@@ -188,4 +191,43 @@ test('forecastTexts once the limit is reached, and without a limit', () => {
 test('limitChangesText', () => {
     assert.equal(limitChangesText('claude', {first: 200, last: 300, changes: 2}), '이번 달 한도 $200 → $300 · 변경 2회');
     assert.equal(limitChangesText('codex', {first: 5000, last: 5875, changes: 1}), '이번 달 한도 5000 → 5875 · 변경 1회');
+});
+
+test('plotX maps days onto the plot between the insets', () => {
+    assert.equal(plotX(0, 31, 300, 6), 6);
+    assert.equal(plotX(31, 31, 300, 6), 294);
+    assert.equal(plotX(15.5, 31, 300, 6), 150);
+});
+
+const kinds = labels => labels.map(({kind, text}) => `${kind}:${text}`);
+
+test('axisLabels puts today and the exhaustion day under their dots, between the month ends', () => {
+    const labels = axisLabels({totalDays: 31, today: 10, exhaustion: {x: 25.4, day: 26}}, 3);
+    assert.deepEqual(kinds(labels), ['today:10일', 'exhaustion:26일', 'start:1일', 'end:31일']);
+    assert.deepEqual(labels.map(({anchor, x}) => [anchor, x]),
+        [['center', 10], ['center', 25.4], ['start', 0], ['end', 31]]);
+});
+
+test('axisLabels drops a label too close to one that matters more', () => {
+    // Today near the start hides "1일"; the exhaustion day near the end hides "31일".
+    assert.deepEqual(kinds(axisLabels({totalDays: 31, today: 2, exhaustion: {x: 30.2, day: 31}}, 3)),
+        ['today:2일', 'exhaustion:31일']);
+    // The exhaustion day next to today gives way to today.
+    assert.deepEqual(kinds(axisLabels({totalDays: 31, today: 10, exhaustion: {x: 11.5, day: 12}}, 3)),
+        ['today:10일', 'start:1일', 'end:31일']);
+});
+
+test('axisLabels without an exhaustion dot', () => {
+    assert.deepEqual(kinds(axisLabels({totalDays: 30, today: 15, exhaustion: null}, 3)),
+        ['today:15일', 'start:1일', 'end:30일']);
+    assert.deepEqual(kinds(axisLabels({totalDays: 30, today: 30, exhaustion: null}, 3)),
+        ['today:30일', 'start:1일']);
+});
+
+test('axisLabelLeft centers a dot label on its dot but keeps it inside the row', () => {
+    assert.equal(axisLabelLeft('center', 100, 20, 300), 90);
+    assert.equal(axisLabelLeft('center', 4, 20, 300), 0);
+    assert.equal(axisLabelLeft('center', 296, 20, 300), 280);
+    assert.equal(axisLabelLeft('start', 6, 20, 300), 0);
+    assert.equal(axisLabelLeft('end', 294, 20, 300), 280);
 });
