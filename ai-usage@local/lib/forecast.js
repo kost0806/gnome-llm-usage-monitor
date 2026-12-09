@@ -25,7 +25,7 @@ function positiveOrNull(value) {
 // Usage resets on the 1st, so within a month `used` never goes down. A sample
 // higher than a later one is the previous month's total read before the
 // provider reset (e.g. fetched just after local midnight): drop it.
-function dropStale(samples) {
+export function dropStale(samples) {
     const kept = [];
     let floor = Infinity;
     for (const sample of [...samples].reverse()) {

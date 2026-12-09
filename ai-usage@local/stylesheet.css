@@ -88,3 +88,124 @@
     font-size: 0.9em;
     color: #ff8a7a;
 }
+
+/* Limit trend's last line: opens the history dialog (lib/historyDialog.js). */
+.ai-usage-link {
+    padding: 3px 0;
+    border-radius: 6px;
+}
+
+.ai-usage-link:hover,
+.ai-usage-link:focus {
+    background-color: rgba(255, 255, 255, 0.08);
+    color: #ededf0;
+}
+
+/* History dialog (design B). Column widths are set in historyDialog.js. */
+.ai-usage-history {
+    spacing: 12px;
+}
+
+.ai-usage-history-title {
+    font-size: 1.15em;
+    font-weight: bold;
+}
+
+.ai-usage-history-tabs {
+    spacing: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+.ai-usage-history-tab {
+    padding: 4px 12px;
+    border-radius: 6px;
+    color: #a8a8ad;
+}
+
+.ai-usage-history-tab:hover {
+    color: #ededf0;
+}
+
+.ai-usage-history-tab:checked {
+    background-color: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+}
+
+.ai-usage-history-month {
+    spacing: 8px;
+}
+
+.ai-usage-history-nav {
+    padding: 4px;
+    border-radius: 6px;
+}
+
+.ai-usage-history-nav:hover,
+.ai-usage-history-nav:focus {
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+.ai-usage-history-cards {
+    spacing: 8px;
+}
+
+.ai-usage-history-card {
+    padding: 8px 10px;
+    border-radius: 8px;
+    background-color: rgba(255, 255, 255, 0.05);
+    spacing: 2px;
+}
+
+.ai-usage-history-card-value {
+    font-size: 1.15em;
+}
+
+.ai-usage-history-up {
+    color: #7fd18b;
+}
+
+.ai-usage-history-scroll {
+    max-height: 360px;
+}
+
+.ai-usage-history-row {
+    padding: 6px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.ai-usage-history-head {
+    border-bottom-color: rgba(255, 255, 255, 0.14);
+}
+
+/* A day whose limit changed. */
+.ai-usage-history-row-changed {
+    background-color: rgba(127, 209, 139, 0.07);
+}
+
+.ai-usage-history-span {
+    font-size: 0.8em;
+    padding-right: 4px;
+}
+
+.ai-usage-history-badge {
+    font-size: 0.85em;
+    padding: 1px 6px;
+    border-radius: 4px;
+    color: #7fd18b;
+    background-color: rgba(127, 209, 139, 0.16);
+}
+
+.ai-usage-history-badge-down {
+    color: #a8a8ad;
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+.ai-usage-history-empty {
+    padding: 16px 0;
+}
+
+.ai-usage-history-note {
+    font-size: 0.85em;
+}

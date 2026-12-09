@@ -8,7 +8,7 @@
 // current and the previous KEEP_MONTHS - 1 months are kept.
 
 export const HISTORY_VERSION = 1;
-const KEEP_MONTHS = 3;
+export const KEEP_MONTHS = 3;
 
 function isAmount(value) {
     return typeof value === 'number' && Number.isFinite(value) && value >= 0;

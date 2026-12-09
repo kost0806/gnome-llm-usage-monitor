@@ -47,6 +47,7 @@ import {
     trendSamples,
 } from './forecast.js';
 import {cycleKey, cycleSamples} from './history.js';
+import {HistoryDialog} from './historyDialog.js';
 
 const ICON_SIZE = 16;
 const BAR_WIDTH_PX = 300;
@@ -61,6 +62,8 @@ const STALE_OPACITY = 128; // 50%
 const LOADING_TEXT = '…';
 const MISSING_TEXT = '—';
 const UNSELECTED_ORNAMENT = PopupMenu.Ornament.NO_DOT ?? PopupMenu.Ornament.NONE;
+const HISTORY_LINK_TEXT = '사용·한도 이력';
+const LINK_ICON_SIZE = 12;
 
 const TREND_LEGEND = Object.freeze([
     Object.freeze({kind: 'usage', text: '사용량'}),
@@ -472,11 +475,30 @@ class AxisRow {
     }
 }
 
+// Clickable dim line with a "›": "이번 달 한도 $200 → $400 · 변경 2회", or
+// "사용·한도 이력" in a month without changes. Opens the history dialog.
+function createHistoryLink(onClick) {
+    const box = new St.BoxLayout({x_expand: true});
+    const label = new St.Label({x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+    box.add_child(label);
+    box.add_child(new St.Icon({icon_name: 'go-next-symbolic', icon_size: LINK_ICON_SIZE,
+        y_align: Clutter.ActorAlign.CENTER}));
+    const button = new St.Button({
+        style_class: 'ai-usage-link ai-usage-dim',
+        child: box,
+        x_expand: true,
+        can_focus: true,
+    });
+    button.connect('clicked', onClick);
+    return [button, label];
+}
+
 // "한도 추이": one provider's usage and limit over the month (the limit as a
 // step line, so each increase shows), the month-end projection, the limit it
 // needs and the day the current one runs out (lib/forecast.js).
 class TrendBlock {
-    constructor(iconDir) {
+    // onOpenHistory(): the history line was clicked.
+    constructor(iconDir, onOpenHistory) {
         const [item, column] = createMenuBlock();
         this.item = item;
         this._model = null;
@@ -524,11 +546,13 @@ class TrendBlock {
         [this._exhaustionRow, this._exhaustionKey, this._exhaustion] = createLegendItem('exhaustion', '');
         this._exhaustionRow.add_style_class_name('ai-usage-dim');
 
-        this._changes = new St.Label({style_class: 'ai-usage-dim'});
+        // Outside the body, so the history stays reachable while a fetch fails.
+        [this._historyLink, this._changes] = createHistoryLink(onOpenHistory);
+        this._changes.text = HISTORY_LINK_TEXT;
 
-        [scaleRow, this._chart, this._axis.actor, requiredRow, limitRow, this._exhaustionRow, this._changes]
+        [scaleRow, this._chart, this._axis.actor, requiredRow, limitRow, this._exhaustionRow]
             .forEach(child => this._body.add_child(child));
-        [header, this._message, this._body].forEach(child => column.add_child(child));
+        [header, this._message, this._body, this._historyLink].forEach(child => column.add_child(child));
     }
 
     // provider: PROVIDERS entry. state: its ProviderState (a stale value still
@@ -548,6 +572,7 @@ class TrendBlock {
         if (forecast === null) {
             this._message.text = state.error ? MISSING_TEXT : LOADING_TEXT;
             this._model = null;
+            this._changes.text = HISTORY_LINK_TEXT;
             return;
         }
 
@@ -573,8 +598,7 @@ class TrendBlock {
         setOver(this._exhaustion, forecast.exhaustionDay === 0);
 
         const changes = limitChanges(series);
-        this._changes.visible = changes !== null;
-        this._changes.text = changes ? limitChangesText(key, changes) : '';
+        this._changes.text = changes ? limitChangesText(key, changes) : HISTORY_LINK_TEXT;
     }
 }
 
@@ -675,7 +699,11 @@ class UsageIndicator extends PanelMenu.Button {
         this.add_child(panelBox);
 
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-        this._trend = new TrendBlock(iconDir);
+        this._snapshot = null;
+        this._trendProvider = null;
+        this._historyDialog = null;
+        this._trend = new TrendBlock(iconDir, () => this._openHistory());
+        this.connect('destroy', () => this._historyDialog?.close());
         this.menu.addMenuItem(this._trend.item);
 
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
@@ -690,6 +718,22 @@ class UsageIndicator extends PanelMenu.Button {
         const refreshItem = new PopupMenu.PopupMenuItem('지금 새로고침');
         refreshItem.connect('activate', () => callbacks.onRefresh());
         this.menu.addMenuItem(refreshItem);
+    }
+
+    // History dialog for the trend block's provider, over the closed menu.
+    _openHistory() {
+        this.menu.close();
+        if (this._historyDialog || !this._snapshot)
+            return;
+        this._historyDialog = new HistoryDialog({
+            providers: PROVIDERS,
+            providerKey: this._trendProvider,
+            snapshot: this._snapshot,
+            onClosed: () => {
+                this._historyDialog = null;
+            },
+        });
+        this._historyDialog.open();
     }
 
     // states: {[key]: ProviderState} for the enabled providers only.
@@ -716,5 +760,9 @@ class UsageIndicator extends PanelMenu.Button {
                 cycleSamples(history, trendProvider, cycleKey(now)), cycle);
         }
         this._footer.label.text = footerText(lastRefreshAt, nextRefreshAt);
+
+        this._snapshot = {history, states, enabled};
+        this._trendProvider = trendProvider;
+        this._historyDialog?.update(this._snapshot);
     }
 });
